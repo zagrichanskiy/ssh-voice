@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Usage: check.py HOST...
+"""Usage: ssh-voice-check HOST...
 
 Records two seconds from mac-mic on every HOST and fails if it is missing or silent.
 It does not start the tunnel: an SSH session to HOST has to be open already.

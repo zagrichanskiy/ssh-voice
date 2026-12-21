@@ -1,0 +1,51 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Require the tag to be on main
+        run: git merge-base --is-ancestor "$TAG^{commit}" HEAD
+
+      - name: Publish the release unless it exists
+        run: |
+          if ! gh api --silent "repos/$GITHUB_REPOSITORY/releases/tags/$TAG"; then
+            VERSION="${TAG#v}"
+            FILE="$RUNNER_TEMP/ssh-voice-$VERSION.tar.gz"
+            git archive --prefix="ssh-voice-$VERSION/" -o "$FILE" "$TAG"
+            ./release.py "$VERSION" "$FILE" >/dev/null
+            gh release create "$TAG" "$FILE" --verify-tag --generate-notes
+          fi
+
+      - name: Point the formula at the release
+        run: |
+          VERSION="${TAG#v}"
+          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/released.tar.gz" \
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/ssh-voice-$VERSION.tar.gz"
+          ./release.py "$VERSION" "$RUNNER_TEMP/released.tar.gz" >"$RUNNER_TEMP/ssh-voice.rb"
+          cp "$RUNNER_TEMP/ssh-voice.rb" Formula/ssh-voice.rb
+          if ! git diff --quiet -- Formula/ssh-voice.rb; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Release $TAG in the formula" -- Formula/ssh-voice.rb
+            git push origin HEAD:main
+          fi

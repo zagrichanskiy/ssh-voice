@@ -1,4 +1,4 @@
-# remote-voice
+# ssh-voice
 
 Use your Mac's built-in microphone on a Linux host you are logged in to over SSH, for example for
 voice input in Claude Code running on that host.
@@ -11,44 +11,52 @@ Close the last session and it disappears after about a minute. Nothing is instal
 | Mac | Linux host |
 |---|---|
 | Homebrew with its Command Line Tools | PipeWire with `module-pulse-tunnel` and WirePlumber |
-| `pulseaudio` from Homebrew | `python3` |
+| A built-in microphone | `python3` |
 | SSH login with a key, without a password prompt | A systemd user session (`XDG_RUNTIME_DIR`) |
 
 Used with macOS 27, Ubuntu 24.04 (PipeWire 1.0.5) and Ubuntu 26.04 (PipeWire 1.6.2).
 
-## Setup
+## Installation
 
 ```sh
-brew install pulseaudio
-git clone <this repository> ~/work/dev/remote-voice
+brew tap zagrichanskiy/ssh-voice https://github.com/zagrichanskiy/ssh-voice
+brew install zagrichanskiy/ssh-voice/ssh-voice
 ```
+
+The full name in the second command makes Homebrew trust this one formula, whose code runs with
+your user's rights. Homebrew refuses the short name `ssh-voice` as untrusted. `pulseaudio` is
+installed as a dependency.
 
 Add to `~/.ssh/config`, with your own host names:
 
 ```
 Host myhost otherhost
-    Include ~/work/dev/remote-voice/ssh_config
+    Include /opt/homebrew/opt/ssh-voice/ssh_config
 ```
 
-If the clone is somewhere else, change the path here and in `ssh_config`.
+On an Intel Mac the line is `Include /usr/local/opt/ssh-voice/ssh_config`.
+
+## Check
 
 Log in to a host and check it from another terminal:
 
 ```sh
-~/work/dev/remote-voice/check.py myhost
+ssh-voice-check myhost
 ```
 
-`check.py` records from `mac-mic` on each host you name and fails if the source is missing or
-silent. macOS may ask for microphone access the first time.
+`ssh-voice-check` records from `mac-mic` on each host you name and fails if the source is missing
+or silent. macOS may ask for microphone access the first time.
 
 ## Update
 
 ```sh
-git -C ~/work/dev/remote-voice pull
-launchctl remove remote-voice.myhost
+brew update
+brew upgrade ssh-voice
+launchctl list | awk '$3 ~ /^ssh-voice\./ {print $3}' | xargs -n1 launchctl stop
 ```
 
-The next login starts the new version.
+The last command restarts the agents of all hosts with the new version. Open SSH sessions stay
+open and get `mac-mic` back.
 
 ## Which source programs record from
 
@@ -69,7 +77,7 @@ fi
 flowchart LR
     subgraph Mac
         mic[Microphone] --> pulse[Private PulseAudio]
-        agent[remote-voice agent] -. starts .-> pulse
+        agent[ssh-voice agent] -. starts .-> pulse
     end
     subgraph Host[Linux host]
         pw[Separate PipeWire process] --> src[mac-mic]
@@ -77,7 +85,7 @@ flowchart LR
     pulse -- Unix socket over SSH --> pw
 ```
 
-1. `LocalCommand` in `ssh_config` asks `launchd` to run `remote-voice HOST` after each login. If it
+1. `LocalCommand` in `ssh_config` asks `launchd` to run `ssh-voice HOST` after each login. If it
    is already running, nothing happens.
 2. The agent starts a PulseAudio with only the built-in microphone, and its own SSH connection that
    forwards the PulseAudio socket.
@@ -98,6 +106,8 @@ Any SSH connection counts as a session, including background ones from editors a
 - `LocalCommand` runs only for the names listed under `Host`, not for `scp`, `sftp`, or sessions
   that reuse a `ControlMaster` connection.
 - Hosts behind `ProxyJump` are not supported.
+- Homebrew has to belong to your macOS user. `ssh` rejects an included file that another user owns,
+  and then connects to no host.
 - A `LocalForward` or `RemoteForward` configured for the host also applies to the agent's
   connection. A port that is already taken stops the agent from connecting.
 
@@ -105,11 +115,27 @@ Any SSH connection counts as a session, including background ones from editors a
 
 | What | Command |
 |---|---|
-| Log | `tail ~/Library/Logs/remote-voice.myhost.log` |
-| Running agents | `launchctl list \| grep remote-voice` |
-| Stop until the next login | `launchctl remove remote-voice.myhost` |
+| Log | `tail ~/Library/Logs/ssh-voice.myhost.log` |
+| Running agents | `launchctl list \| grep ssh-voice` |
+| Stop until the next login | `launchctl remove ssh-voice.myhost` |
 
 ## Uninstall
 
-Remove the `Include` from `~/.ssh/config`, stop the agents with `launchctl remove`, and delete the
-clone.
+Remove the `Include` line from `~/.ssh/config`, then stop the agents and remove the files:
+
+```sh
+launchctl list | awk '$3 ~ /^ssh-voice\./ {print $3}' | xargs -n1 launchctl remove
+brew uninstall ssh-voice
+brew untap zagrichanskiy/ssh-voice
+rm -f ~/Library/Logs/ssh-voice.*.log
+```
+
+## Contributing
+
+Report problems and propose changes as issues and pull requests on
+[GitHub](https://github.com/zagrichanskiy/ssh-voice). `AGENTS.md` lists the files, the rules for
+the code and how to check a change from a checkout.
+
+## License
+
+[MIT](LICENSE)

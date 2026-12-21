@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Usage: remote-voice HOST
+"""Usage: ssh-voice HOST
 
 Offers this Mac's built-in microphone to HOST as the PipeWire source "mac-mic"
 for as long as another SSH connection to HOST is open. Started by ssh_config.
@@ -238,7 +238,7 @@ def main():
     host = Host(sys.argv[1])
     os.environ["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-    with tempfile.TemporaryDirectory(prefix="rv.") as directory:
+    with tempfile.TemporaryDirectory(prefix="sv.") as directory:
         agent = Agent(host, directory)
         try:
             agent.run()
@@ -248,7 +248,7 @@ def main():
         finally:
             agent.stop()
     # launchd restarts a submitted job whenever it exits; removing it ends it.
-    subprocess.run(["launchctl", "remove", f"remote-voice.{host.name}"])
+    subprocess.run(["launchctl", "remove", f"ssh-voice.{host.name}"])
 
 
 if __name__ == "__main__":

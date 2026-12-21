@@ -1,2 +1,2 @@
 PermitLocalCommand yes
-LocalCommand launchctl submit -l remote-voice.%n -o ~/Library/Logs/remote-voice.%n.log -e ~/Library/Logs/remote-voice.%n.log -- ~/work/dev/remote-voice/remote-voice %n >/dev/null 2>&1
+LocalCommand launchctl submit -l ssh-voice.%n -o ~/Library/Logs/ssh-voice.%n.log -e ~/Library/Logs/ssh-voice.%n.log -- @HOMEBREW_PREFIX@/opt/ssh-voice/libexec/ssh-voice %n >/dev/null 2>&1
