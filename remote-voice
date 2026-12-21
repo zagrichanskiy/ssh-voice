@@ -1,0 +1,256 @@
+#!/usr/bin/python3
+"""Usage: remote-voice HOST
+
+Offers this Mac's built-in microphone to HOST as the PipeWire source "mac-mic"
+for as long as another SSH connection to HOST is open. Started by ssh_config.
+"""
+import ctypes
+import os
+import shlex
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+
+
+class ConnectError(Exception):
+    pass
+
+
+class Microphone:
+    """The built-in microphone, looked up by its fixed CoreAudio UID."""
+
+    UID = "BuiltInMicrophoneDevice"
+    FRAMEWORKS = "/System/Library/Frameworks"
+    SYSTEM_OBJECT = 1
+    UTF8 = 0x08000100
+
+    def __init__(self):
+        self._audio = ctypes.CDLL(f"{self.FRAMEWORKS}/CoreAudio.framework/CoreAudio")
+        cf = ctypes.CDLL(f"{self.FRAMEWORKS}/CoreFoundation.framework/CoreFoundation")
+        cf.CFStringCreateWithCString.restype = ctypes.c_void_p
+        cf.CFStringCreateWithCString.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint32]
+        self._uid = ctypes.c_void_p(
+            cf.CFStringCreateWithCString(None, self.UID.encode(), self.UTF8))
+
+    @staticmethod
+    def _fourcc(code):
+        return int.from_bytes(code.encode(), "big")
+
+    def object_id(self):
+        """Return the current CoreAudio object id, or None without a microphone."""
+        # kAudioHardwarePropertyTranslateUIDToDevice, global scope, main element
+        address = (ctypes.c_uint32 * 3)(self._fourcc("uidd"), self._fourcc("glob"), 0)
+        device = ctypes.c_uint32(0)
+        size = ctypes.c_uint32(ctypes.sizeof(device))
+        status = self._audio.AudioObjectGetPropertyData(
+            ctypes.c_uint32(self.SYSTEM_OBJECT), address,
+            ctypes.c_uint32(ctypes.sizeof(self._uid)), ctypes.byref(self._uid),
+            ctypes.byref(size), ctypes.byref(device),
+        )
+        return device.value if status == 0 and device.value else None
+
+
+class Service:
+    """A child process that can be started again after it stops."""
+
+    STOP_TIMEOUT = 3
+
+    def __init__(self):
+        self._process = None
+
+    @property
+    def pid(self):
+        return self._process.pid if self._process else None
+
+    def running(self):
+        return self._process is not None and self._process.poll() is None
+
+    def stop(self):
+        if self._process is None:
+            return
+        self._process.terminate()
+        try:
+            self._process.wait(timeout=self.STOP_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            self._process.kill()
+            self._process.wait()
+        self._process = None
+
+
+class PulseServer(Service):
+    """A private PulseAudio that offers one microphone on a Unix socket."""
+
+    START_TIMEOUT = 5
+
+    def __init__(self, microphone, socket):
+        super().__init__()
+        self.socket = socket
+        self._microphone = microphone
+        self._object_id = None
+
+    def start(self):
+        self._object_id = self._microphone.object_id()
+        if self._object_id is None:
+            raise ConnectError("built-in microphone not found")
+        self._process = subprocess.Popen(
+            [
+                "pulseaudio", "-n", "--daemonize=no", "--use-pid-file=no",
+                "--exit-idle-time=-1", "--disable-shm=yes",
+                "--disallow-module-loading=yes", "--disallow-exit=yes",
+                "--log-target=stderr", "--log-level=error",
+                "-L", f"module-coreaudio-device object_id={self._object_id}",
+                "-L", "module-suspend-on-idle timeout=2",
+                "-L", f"module-native-protocol-unix socket={self.socket} auth-anonymous=1",
+            ],
+            stdin=subprocess.DEVNULL,
+        )
+        deadline = time.monotonic() + self.START_TIMEOUT
+        while not self.socket.exists():
+            if not self.running() or time.monotonic() > deadline:
+                raise ConnectError("PulseAudio did not start")
+            time.sleep(0.1)
+
+    def running(self):
+        return super().running() and self._microphone.object_id() == self._object_id
+
+    def stop(self):
+        super().stop()
+        if self.socket.exists():
+            self.socket.unlink()
+
+
+class Host:
+    """A Linux host reached with the user's own SSH configuration."""
+
+    PROGRAM = Path(__file__).resolve().parent / "host.py"
+    PREPARE_TIMEOUT = 30
+    OPTIONS = (
+        "BatchMode=yes",
+        "ConnectTimeout=10",
+        "ServerAliveInterval=5",
+        "ServerAliveCountMax=3",
+        "ControlMaster=no",
+        "ControlPath=none",
+        "PermitLocalCommand=no",
+        "LogLevel=ERROR",
+    )
+
+    def __init__(self, name):
+        self.name = name
+
+    def command(self, mode, *arguments):
+        """Return the ssh command that runs host.py in the given mode."""
+        options = [word for option in self.OPTIONS for word in ("-o", option)]
+        program = shlex.quote(self.PROGRAM.read_text())
+        return ["ssh", "-T", *options, *arguments, self.name, f"exec python3 -c {program} {mode}"]
+
+    def prepare(self):
+        """Clear the previous connection and return the socket path for the next one."""
+        try:
+            result = subprocess.run(
+                self.command("prepare"), stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE, text=True, timeout=self.PREPARE_TIMEOUT,
+            )
+        except subprocess.TimeoutExpired:
+            raise ConnectError(f"preparing {self.name} timed out")
+        words = result.stdout.split()
+        if result.returncode != 0 or not words:
+            raise ConnectError(f"cannot prepare {self.name}")
+        return words[-1]
+
+    def connections(self):
+        """Return the pids of all ssh processes connected to the host."""
+        output = subprocess.run(
+            ["ssh", "-TG", self.name],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True,
+        ).stdout
+        config = dict(line.split(" ", 1) for line in output.splitlines() if " " in line)
+        address = f"-iTCP@{config['hostname']}:{config['port']}"
+        pids = subprocess.run(
+            ["lsof", "-nP", "-a", "-c", "ssh", address, "-sTCP:ESTABLISHED", "-t"],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+        ).stdout
+        return {int(pid) for pid in pids.split()}
+
+
+class Tunnel(Service):
+    """The SSH connection that carries a local socket to the host and runs mac-mic there."""
+
+    def __init__(self, host, socket):
+        super().__init__()
+        self._host = host
+        self._socket = socket
+
+    def start(self):
+        forward = f"{self._host.prepare()}:{self._socket}"
+        # The host side runs until this pipe closes, so it stays open and unused.
+        self._process = subprocess.Popen(
+            self._host.command("serve", "-o", "ExitOnForwardFailure=yes", "-R", forward),
+            stdin=subprocess.PIPE,
+        )
+
+
+class Agent:
+    """Keeps the microphone connected while the host has other SSH connections."""
+
+    POLL = 3
+    LINGER = 60
+
+    def __init__(self, host, directory):
+        self._host = host
+        self._pulse = PulseServer(Microphone(), Path(directory) / "pulse.sock")
+        self._tunnel = Tunnel(host, self._pulse.socket)
+
+    @staticmethod
+    def _log(message):
+        print(time.strftime("%F %T"), message, flush=True)
+
+    def run(self):
+        last_used = time.time()
+        while True:
+            if self._host.connections() - {self._tunnel.pid}:
+                last_used = time.time()
+                if not (self._pulse.running() and self._tunnel.running()):
+                    self._connect()
+            elif time.time() - last_used >= self.LINGER:
+                self._log("no SSH connections left")
+                return
+            time.sleep(self.POLL)
+
+    def _connect(self):
+        self.stop()
+        try:
+            self._pulse.start()
+            self._tunnel.start()
+            self._log("connected")
+        except ConnectError as error:
+            self._log(error)
+            self.stop()
+
+    def stop(self):
+        self._tunnel.stop()
+        self._pulse.stop()
+
+
+def main():
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    host = Host(sys.argv[1])
+    os.environ["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    with tempfile.TemporaryDirectory(prefix="rv.") as directory:
+        agent = Agent(host, directory)
+        try:
+            agent.run()
+        finally:
+            agent.stop()
+    # launchd restarts a submitted job whenever it exits; removing it ends it.
+    subprocess.run(["launchctl", "remove", f"remote-voice.{host.name}"])
+
+
+if __name__ == "__main__":
+    main()

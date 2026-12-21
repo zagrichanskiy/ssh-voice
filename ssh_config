@@ -1,0 +1,2 @@
+PermitLocalCommand yes
+LocalCommand launchctl submit -l remote-voice.%n -o ~/Library/Logs/remote-voice.%n.log -e ~/Library/Logs/remote-voice.%n.log -- ~/work/dev/remote-voice/remote-voice %n >/dev/null 2>&1
