@@ -1,7 +1,7 @@
 # remote-voice
 
-Use your Mac's microphone on a Linux host you are logged in to over SSH, for example for voice
-input in Claude Code running on that host.
+Use your Mac's built-in microphone on a Linux host you are logged in to over SSH, for example for
+voice input in Claude Code running on that host.
 
 Open an SSH session and a PipeWire source named `mac-mic` appears on the host a few seconds later.
 Close the last session and it disappears after about a minute. Nothing is installed on the host.
@@ -83,8 +83,8 @@ flowchart LR
    forwards the PulseAudio socket.
 3. That connection runs `host.py`, which starts a separate PipeWire process holding `mac-mic`. The
    host's main PipeWire is never restarted.
-4. If any part stops, the agent reconnects. When no other SSH connection to the host has existed
-   for 60 seconds, it exits.
+4. If any part stops, the agent reconnects. If that fails, `launchd` starts the agent again. When
+   no other SSH connection to the host has existed for 60 seconds, the agent exits.
 
 ## Security
 

@@ -223,13 +223,9 @@ class Agent:
 
     def _connect(self):
         self.stop()
-        try:
-            self._pulse.start()
-            self._tunnel.start()
-            self._log("connected")
-        except ConnectError as error:
-            self._log(error)
-            self.stop()
+        self._pulse.start()
+        self._tunnel.start()
+        self._log("connected")
 
     def stop(self):
         self._tunnel.stop()
@@ -246,6 +242,9 @@ def main():
         agent = Agent(host, directory)
         try:
             agent.run()
+        except ConnectError as error:
+            # launchd starts a new process, which also sees current CoreAudio ids.
+            sys.exit(f"{time.strftime('%F %T')} {error}")
         finally:
             agent.stop()
     # launchd restarts a submitted job whenever it exits; removing it ends it.
