@@ -2,65 +2,23 @@ name: Release
 
 on:
   push:
-    tags:
-      - "v[0-9]+.[0-9]+.[0-9]+"
+    branches: [main]
+    paths: [Formula/ssh-voice.rb]
 
 permissions:
   contents: write
 
-concurrency:
-  group: release
-
 jobs:
   release:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        shell: bash
-    env:
-      GH_TOKEN: ${{ github.token }}
-      TAG: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: main
-          fetch-depth: 0
 
-      - name: Require the tag to be on main
-        run: git merge-base --is-ancestor "$TAG^{commit}" HEAD
-
-      - name: Require the formula of the tag to match main except for the source
+      - name: Release the version the formula names
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          git show "$TAG:Formula/ssh-voice.rb" |
-            sed -E '/^  (url|sha256) "/d' >"$RUNNER_TEMP/tag.rb"
-          sed -E '/^  (url|sha256) "/d' Formula/ssh-voice.rb >"$RUNNER_TEMP/main.rb"
-          diff "$RUNNER_TEMP/tag.rb" "$RUNNER_TEMP/main.rb"
-
-      - name: Build the archive
-        run: |
-          VERSION="${TAG#v}"
-          git archive --prefix="ssh-voice-$VERSION/" -o "$RUNNER_TEMP/built.tar.gz" "$TAG"
-          ./release.py "$VERSION" "$RUNNER_TEMP/built.tar.gz" >"$RUNNER_TEMP/built.rb"
-          URL="$(sed -nE 's/^  url "(.*)"$/\1/p' "$RUNNER_TEMP/built.rb")"
-          test -n "$URL"
-          echo "URL=$URL" >>"$GITHUB_ENV"
-
-      - name: Publish the release unless it exists
-        run: |
-          if ! gh api --silent "repos/$GITHUB_REPOSITORY/releases/tags/$TAG"; then
-            ASSET="$RUNNER_TEMP/${URL##*/}"
-            mv "$RUNNER_TEMP/built.tar.gz" "$ASSET"
-            gh release create "$TAG" "$ASSET" --verify-tag --generate-notes
-          fi
-
-      - name: Point the formula at the release
-        run: |
-          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/released.tar.gz" "$URL"
-          ./release.py "${TAG#v}" "$RUNNER_TEMP/released.tar.gz" >"$RUNNER_TEMP/released.rb"
-          cp "$RUNNER_TEMP/released.rb" Formula/ssh-voice.rb
-          if ! git diff --quiet -- Formula/ssh-voice.rb; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git commit -m "Release $TAG in the formula" -- Formula/ssh-voice.rb
-            git push origin HEAD:main
-          fi
+          tag=$(sed -nE 's/^  url ".*", tag: "(v[0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' Formula/ssh-voice.rb)
+          test -n "$tag"
+          gh release view "$tag" >/dev/null 2>&1 && exit 0
+          gh release create "$tag" --target "$GITHUB_SHA" --generate-notes

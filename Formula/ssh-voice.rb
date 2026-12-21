@@ -1,6 +1,7 @@
 class SshVoice < Formula
   desc "Use the Mac's built-in microphone on Linux hosts over SSH"
   homepage "https://github.com/zagrichanskiy/ssh-voice"
+  url "https://github.com/zagrichanskiy/ssh-voice.git", tag: "v0.1.0"
   license "MIT"
   head "https://github.com/zagrichanskiy/ssh-voice.git", branch: "main"
 
@@ -26,5 +27,9 @@ class SshVoice < Formula
       After an upgrade, restart the running agents:
         launchctl list | awk '$3 ~ /^ssh-voice\\./ {print $3}' | xargs -n1 launchctl stop
     EOS
+  end
+
+  test do
+    assert_match "Usage", shell_output("#{bin}/ssh-voice-check 2>&1", 1)
   end
 end
