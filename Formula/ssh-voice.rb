@@ -9,6 +9,7 @@ class SshVoice < Formula
 
   def install
     inreplace "ssh_config", "@HOMEBREW_PREFIX@", HOMEBREW_PREFIX
+    inreplace "ssh-voice", "/opt/homebrew/bin:/usr/local/bin", "#{HOMEBREW_PREFIX}/bin"
     # ssh refuses a group-writable file.
     chmod 0644, "ssh_config"
     prefix.install "ssh_config"

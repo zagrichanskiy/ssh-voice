@@ -14,6 +14,9 @@ concurrency:
 jobs:
   release:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
     env:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ github.ref_name }}
@@ -26,23 +29,35 @@ jobs:
       - name: Require the tag to be on main
         run: git merge-base --is-ancestor "$TAG^{commit}" HEAD
 
+      - name: Require the formula of the tag to match main except for the source
+        run: |
+          git show "$TAG:Formula/ssh-voice.rb" |
+            sed -E '/^  (url|sha256) "/d' >"$RUNNER_TEMP/tag.rb"
+          sed -E '/^  (url|sha256) "/d' Formula/ssh-voice.rb >"$RUNNER_TEMP/main.rb"
+          diff "$RUNNER_TEMP/tag.rb" "$RUNNER_TEMP/main.rb"
+
+      - name: Build the archive
+        run: |
+          VERSION="${TAG#v}"
+          git archive --prefix="ssh-voice-$VERSION/" -o "$RUNNER_TEMP/built.tar.gz" "$TAG"
+          ./release.py "$VERSION" "$RUNNER_TEMP/built.tar.gz" >"$RUNNER_TEMP/built.rb"
+          URL="$(sed -nE 's/^  url "(.*)"$/\1/p' "$RUNNER_TEMP/built.rb")"
+          test -n "$URL"
+          echo "URL=$URL" >>"$GITHUB_ENV"
+
       - name: Publish the release unless it exists
         run: |
           if ! gh api --silent "repos/$GITHUB_REPOSITORY/releases/tags/$TAG"; then
-            VERSION="${TAG#v}"
-            FILE="$RUNNER_TEMP/ssh-voice-$VERSION.tar.gz"
-            git archive --prefix="ssh-voice-$VERSION/" -o "$FILE" "$TAG"
-            ./release.py "$VERSION" "$FILE" >/dev/null
-            gh release create "$TAG" "$FILE" --verify-tag --generate-notes
+            ASSET="$RUNNER_TEMP/${URL##*/}"
+            mv "$RUNNER_TEMP/built.tar.gz" "$ASSET"
+            gh release create "$TAG" "$ASSET" --verify-tag --generate-notes
           fi
 
       - name: Point the formula at the release
         run: |
-          VERSION="${TAG#v}"
-          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/released.tar.gz" \
-            "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/ssh-voice-$VERSION.tar.gz"
-          ./release.py "$VERSION" "$RUNNER_TEMP/released.tar.gz" >"$RUNNER_TEMP/ssh-voice.rb"
-          cp "$RUNNER_TEMP/ssh-voice.rb" Formula/ssh-voice.rb
+          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/released.tar.gz" "$URL"
+          ./release.py "${TAG#v}" "$RUNNER_TEMP/released.tar.gz" >"$RUNNER_TEMP/released.rb"
+          cp "$RUNNER_TEMP/released.rb" Formula/ssh-voice.rb
           if ! git diff --quiet -- Formula/ssh-voice.rb; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

@@ -34,7 +34,8 @@ Host myhost otherhost
     Include /opt/homebrew/opt/ssh-voice/ssh_config
 ```
 
-On an Intel Mac the line is `Include /usr/local/opt/ssh-voice/ssh_config`.
+On an Intel Mac the line is `Include /usr/local/opt/ssh-voice/ssh_config`. For Homebrew in another
+directory, replace `/opt/homebrew` with the output of `brew --prefix`.
 
 ## Check
 
@@ -106,6 +107,8 @@ Any SSH connection counts as a session, including background ones from editors a
 - `LocalCommand` runs only for the names listed under `Host`, not for `scp`, `sftp`, or sessions
   that reuse a `ControlMaster` connection.
 - Hosts behind `ProxyJump` are not supported.
+- List each host under one name only. Two names for one host start two agents that keep each other
+  running.
 - Homebrew has to belong to your macOS user. `ssh` rejects an included file that another user owns,
   and then connects to no host.
 - A `LocalForward` or `RemoteForward` configured for the host also applies to the agent's

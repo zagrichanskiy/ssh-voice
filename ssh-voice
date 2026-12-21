@@ -6,6 +6,7 @@ for as long as another SSH connection to HOST is open. Started by ssh_config.
 """
 import ctypes
 import os
+import re
 import shlex
 import signal
 import subprocess
@@ -128,6 +129,8 @@ class Host:
 
     PROGRAM = Path(__file__).resolve().parent / "host.py"
     PREPARE_TIMEOUT = 30
+    # ssh -R gives colons and backslashes a meaning: a wrong path can open a SOCKS proxy.
+    SOCKET_PATH = re.compile(r"/[A-Za-z0-9._/-]+")
     OPTIONS = (
         "BatchMode=yes",
         "ConnectTimeout=10",
@@ -160,6 +163,8 @@ class Host:
         words = result.stdout.split()
         if result.returncode != 0 or not words:
             raise ConnectError(f"cannot prepare {self.name}")
+        if not self.SOCKET_PATH.fullmatch(words[-1]):
+            raise ConnectError(f"{self.name} returned an invalid socket path")
         return words[-1]
 
     def connections(self):

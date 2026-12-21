@@ -24,6 +24,8 @@ them is open. `README.md` describes setup and behaviour.
 - The formula installs `ssh_config` with mode 0644. A group-writable file makes `ssh` fail for every
   host with "Bad owner or permissions".
 - Only the release workflow writes `url` and `sha256` in the formula.
+- Release right after merging a change of `install` that the released archive does not support.
+  Users get the formula from `main` but the files from the archive.
 - No host names, addresses or user ids in the repository.
 - Never restart the host's main PipeWire, and never change its configured default source.
 - `mac-mic` gets a high `priority.session` only when the host has no configured default source.
@@ -39,12 +41,13 @@ There are no unit tests. `ssh_config` works only after the formula has replaced
 host open and run:
 
 ```sh
-LOG=~/Library/Logs/ssh-voice.HOST.log
+LOG=$(mktemp)
 launchctl remove ssh-voice.HOST
+while launchctl list ssh-voice.HOST >/dev/null 2>&1; do sleep 1; done
 launchctl submit -l ssh-voice.HOST -o "$LOG" -e "$LOG" -- "$PWD/ssh-voice" HOST
 ```
 
-When the log shows `connected`, run `./check.py HOST`.
+When `cat "$LOG"` shows `connected`, run `./check.py HOST`.
 
 - `check.py` passes again without help after the agent, its `pulseaudio` or its `ssh` dies.
 - `check.py` fails after `launchctl remove`.
@@ -53,6 +56,14 @@ When the log shows `connected`, run `./check.py HOST`.
 
 Afterwards, `launchctl remove ssh-voice.HOST` stops the agent of the checkout. The next login starts
 the installed one.
+
+Check a change of the formula or `release.py` with a version not lower than the one in the formula:
+
+```sh
+./release.py 0.1.0 README.md | diff Formula/ssh-voice.rb -
+```
+
+The output shows only the `url` and `sha256` lines.
 
 ## Releasing
 
@@ -65,9 +76,10 @@ git push origin v0.1.0
 The tag starts `.github/workflows/release.yml`:
 
 1. It fails unless the tagged commit is on `main`.
-2. It publishes a GitHub release with the source archive and generated notes, which are the
-   changelog.
-3. It writes `url` and `sha256` of that archive into the formula and pushes the commit to `main`.
+2. It fails if the formula of the tag and the one on `main` differ in more than `url` and `sha256`.
+3. It builds the source archive and checks the version with `release.py`.
+4. It publishes a GitHub release with the archive and generated notes, which are the changelog.
+5. It writes `url` and `sha256` of that archive into the formula and pushes the commit to `main`.
 
 - `main` has to accept direct pushes from `github-actions[bot]`.
 - Rerun a failed run. It keeps a release that is already published and finishes the rest.
