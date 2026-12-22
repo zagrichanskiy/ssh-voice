@@ -199,14 +199,33 @@ class Tunnel(Service):
         )
 
 
+class Upgraded(Exception):
+    """The installed program changed or disappeared while this one ran."""
+
+
+class Installation:
+    """The program as launchd starts it: a path that Homebrew points at the current version."""
+
+    def __init__(self, path):
+        self._path = Path(path)
+        self._version = self._path.resolve()
+
+    def removed(self):
+        return not self._path.exists()
+
+    def changed(self):
+        return self._path.resolve() != self._version
+
+
 class Agent:
     """Keeps the microphone connected while the host has other SSH connections."""
 
     POLL = 3
     LINGER = 60
 
-    def __init__(self, host, directory):
+    def __init__(self, host, directory, installation):
         self._host = host
+        self._installation = installation
         self._pulse = PulseServer(Microphone(), Path(directory) / "pulse.sock")
         self._tunnel = Tunnel(host, self._pulse.socket)
 
@@ -217,6 +236,8 @@ class Agent:
     def run(self):
         last_used = time.time()
         while True:
+            if self._installation.changed():
+                raise Upgraded
             if self._host.connections() - {self._tunnel.pid}:
                 last_used = time.time()
                 if not (self._pulse.running() and self._tunnel.running()):
@@ -244,9 +265,14 @@ def main():
     os.environ["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     with tempfile.TemporaryDirectory(prefix="sv.") as directory:
-        agent = Agent(host, directory)
+        installation = Installation(sys.argv[0])
+        agent = Agent(host, directory, installation)
         try:
             agent.run()
+        except Upgraded:
+            if not installation.removed():
+                # launchd starts the job again, now from the new version.
+                sys.exit(f"{time.strftime('%F %T')} restarting with the upgraded version")
         except ConnectError as error:
             # launchd starts a new process, which also sees current CoreAudio ids.
             sys.exit(f"{time.strftime('%F %T')} {error}")
