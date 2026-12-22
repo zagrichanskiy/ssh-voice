@@ -1,4 +1,4 @@
-# remote-voice
+# ssh-voice
 
 Use your Mac's built-in microphone on a Linux host you are logged in to over SSH, for example for
 voice input in Claude Code running on that host.
@@ -10,50 +10,48 @@ Close the last session and it disappears after about a minute. Nothing is instal
 
 | Mac | Linux host |
 |---|---|
-| Homebrew with its Command Line Tools | PipeWire with `module-pulse-tunnel` and WirePlumber |
-| `pulseaudio` from Homebrew | `python3` |
+| Homebrew | PipeWire with `module-pulse-tunnel` and WirePlumber |
+| A built-in microphone | `python3` |
 | SSH login with a key, without a password prompt | A systemd user session (`XDG_RUNTIME_DIR`) |
 
-Used with macOS 27, Ubuntu 24.04 (PipeWire 1.0.5) and Ubuntu 26.04 (PipeWire 1.6.2).
-
-## Setup
+## Installation
 
 ```sh
-brew install pulseaudio
-git clone <this repository> ~/work/dev/remote-voice
+brew tap zagrichanskiy/ssh-voice https://github.com/zagrichanskiy/ssh-voice
+brew install zagrichanskiy/ssh-voice/ssh-voice
 ```
 
 Add to `~/.ssh/config`, with your own host names:
 
 ```
 Host myhost otherhost
-    Include ~/work/dev/remote-voice/ssh_config
+    Include /opt/homebrew/opt/ssh-voice/ssh_config
 ```
 
-If the clone is somewhere else, change the path here and in `ssh_config`.
+On an Intel Mac the path starts with `/usr/local` instead of `/opt/homebrew`.
 
-Log in to a host and check it from another terminal:
+Log in to a host, then check it from another terminal:
 
 ```sh
-~/work/dev/remote-voice/check.py myhost
+ssh-voice-check myhost
 ```
 
-`check.py` records from `mac-mic` on each host you name and fails if the source is missing or
-silent. macOS may ask for microphone access the first time.
+macOS may ask for microphone access the first time.
 
 ## Update
 
 ```sh
-git -C ~/work/dev/remote-voice pull
-launchctl remove remote-voice.myhost
+brew upgrade ssh-voice
+launchctl list | awk '$3 ~ /^ssh-voice\./ {print $3}' | xargs -n1 launchctl stop
 ```
 
-The next login starts the new version.
+The second command restarts the running agents with the new version.
 
 ## Which source programs record from
 
 - No default source chosen on the host: `mac-mic` becomes the default while it is connected.
-- A default source chosen on the host: it stays the default, and `mac-mic` is selected explicitly.
+- A default source chosen on the host: it stays the default, and programs select `mac-mic`
+  explicitly.
 
 To select it for Claude Code only, add this to `~/.bashrc` on the host:
 
@@ -63,41 +61,19 @@ if [ -n "$SSH_CONNECTION" ]; then
 fi
 ```
 
-## How it works
-
-```mermaid
-flowchart LR
-    subgraph Mac
-        mic[Microphone] --> pulse[Private PulseAudio]
-        agent[remote-voice agent] -. starts .-> pulse
-    end
-    subgraph Host[Linux host]
-        pw[Separate PipeWire process] --> src[mac-mic]
-    end
-    pulse -- Unix socket over SSH --> pw
-```
-
-1. `LocalCommand` in `ssh_config` asks `launchd` to run `remote-voice HOST` after each login. If it
-   is already running, nothing happens.
-2. The agent starts a PulseAudio with only the built-in microphone, and its own SSH connection that
-   forwards the PulseAudio socket.
-3. That connection runs `host.py`, which starts a separate PipeWire process holding `mac-mic`. The
-   host's main PipeWire is never restarted.
-4. If any part stops, the agent reconnects. If that fails, `launchd` starts the agent again. When
-   no other SSH connection to the host has existed for 60 seconds, the agent exits.
-
 ## Security
 
-While `mac-mic` is connected, any process of your user on the host, and root, can record from the
-Mac's microphone. PulseAudio on the Mac runs with module loading disabled for its clients.
-
-Any SSH connection counts as a session, including background ones from editors and other tools.
+- While `mac-mic` is connected, any process of your user on the host, and root, can record from
+  the Mac's microphone.
+- Any SSH connection to the host counts as a session, including background ones from editors and
+  other tools.
 
 ## Limitations
 
-- `LocalCommand` runs only for the names listed under `Host`, not for `scp`, `sftp`, or sessions
-  that reuse a `ControlMaster` connection.
+- Only names listed under `Host` start the agent, and not for `scp`, `sftp` or sessions that reuse
+  a `ControlMaster` connection.
 - Hosts behind `ProxyJump` are not supported.
+- List each host under one name only. Two names for one host start two agents.
 - A `LocalForward` or `RemoteForward` configured for the host also applies to the agent's
   connection. A port that is already taken stops the agent from connecting.
 
@@ -105,11 +81,19 @@ Any SSH connection counts as a session, including background ones from editors a
 
 | What | Command |
 |---|---|
-| Log | `tail ~/Library/Logs/remote-voice.myhost.log` |
-| Running agents | `launchctl list \| grep remote-voice` |
-| Stop until the next login | `launchctl remove remote-voice.myhost` |
+| Log | `tail ~/Library/Logs/ssh-voice.myhost.log` |
+| Stop until the next login | `launchctl remove ssh-voice.myhost` |
 
 ## Uninstall
 
-Remove the `Include` from `~/.ssh/config`, stop the agents with `launchctl remove`, and delete the
-clone.
+Remove the `Include` line from `~/.ssh/config`, then:
+
+```sh
+launchctl list | awk '$3 ~ /^ssh-voice\./ {print $3}' | xargs -n1 launchctl remove
+brew uninstall ssh-voice
+brew untap zagrichanskiy/ssh-voice
+```
+
+## License
+
+[MIT](LICENSE)

@@ -1,4 +1,4 @@
-"""Runs on the Linux host. remote-voice passes it over SSH; nothing is installed.
+"""Runs on the Linux host. ssh-voice passes it over SSH; nothing is installed.
 
 prepare  stop the previous connection, write the configuration, print the socket path
 serve    run mac-mic in its own PipeWire process until the SSH connection closes stdin
@@ -48,7 +48,7 @@ context.modules = [
     PRIORITY_LAST = 1
 
     def __init__(self, runtime_directory):
-        self._directory = Path(runtime_directory) / "remote-voice"
+        self._directory = Path(runtime_directory) / "ssh-voice"
         self._socket = self._directory / "pulse.sock"
         self._pipewire_conf = self._directory / "pipewire.conf"
         self._client_conf = self._directory / "client.conf"
