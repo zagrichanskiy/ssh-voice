@@ -88,10 +88,11 @@ fi
 Remove the `Include` line from `~/.ssh/config`, then:
 
 ```sh
-launchctl list | awk '$3 ~ /^ssh-voice\./ {print $3}' | xargs -n1 launchctl remove
 brew uninstall ssh-voice
 brew untap zagrichanskiy/ssh-voice
 ```
+
+Running agents stop by themselves within a few seconds.
 
 ## License
 
