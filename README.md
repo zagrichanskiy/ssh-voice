@@ -42,10 +42,9 @@ macOS may ask for microphone access the first time.
 
 ```sh
 brew upgrade ssh-voice
-launchctl list | awk '$3 ~ /^ssh-voice\./ {print $3}' | xargs -n1 launchctl stop
 ```
 
-The second command restarts the running agents with the new version.
+Running agents switch to the new version within a few seconds.
 
 ## Which source programs record from
 

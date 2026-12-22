@@ -1,7 +1,7 @@
 class SshVoice < Formula
   desc "Use the Mac's built-in microphone on Linux hosts over SSH"
   homepage "https://github.com/zagrichanskiy/ssh-voice"
-  url "https://github.com/zagrichanskiy/ssh-voice.git", tag: "v0.1.0"
+  url "https://github.com/zagrichanskiy/ssh-voice.git", tag: "v0.1.1"
   license "MIT"
   head "https://github.com/zagrichanskiy/ssh-voice.git", branch: "main"
 
@@ -23,9 +23,6 @@ class SshVoice < Formula
       Add to ~/.ssh/config, with your own host names:
         Host myhost otherhost
             Include #{opt_prefix}/ssh_config
-
-      After an upgrade, restart the running agents:
-        launchctl list | awk '$3 ~ /^ssh-voice\\./ {print $3}' | xargs -n1 launchctl stop
     EOS
   end
 
