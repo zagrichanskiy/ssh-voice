@@ -1,7 +1,7 @@
 class SshVoice < Formula
   desc "Use the Mac's built-in microphone on Linux hosts over SSH"
   homepage "https://github.com/zagrichanskiy/ssh-voice"
-  url "https://github.com/zagrichanskiy/ssh-voice.git", tag: "v0.1.1"
+  url "https://github.com/zagrichanskiy/ssh-voice.git", tag: "v0.1.2"
   license "MIT"
   head "https://github.com/zagrichanskiy/ssh-voice.git", branch: "main"
 
